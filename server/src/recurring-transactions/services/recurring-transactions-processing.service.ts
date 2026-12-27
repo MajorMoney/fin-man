@@ -1,10 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { RecurringTransactionDocument } from 'src/models/schemas/recurring-transaction.schema';
-import { CreateTransactionDto } from 'src/models/dto/transactions/create-transaction.dto';
+import { RecurringOccurrenceDto } from 'src/models/dto/transactions/create-transaction.dto';
 
 export interface ProcessRuleResult {
   recurringId: number;
-  transactions: CreateTransactionDto[];
+  transactions: RecurringOccurrenceDto[];
   nextDueDate: string;
 }
 
@@ -26,7 +26,11 @@ export class RecurringTransactionsProcessingService {
   }
 
   calculateNextDueDate(startDate: string, recurrenceRule: string): string {
-    const next = this.step(new Date(startDate), recurrenceRule);
+    const next = this.nextDate(
+      new Date(startDate),
+      new Date(startDate),
+      recurrenceRule,
+    );
     return next.toISOString().split('T')[0];
   }
 
@@ -37,7 +41,7 @@ export class RecurringTransactionsProcessingService {
     console.debug('processing Recurring ', recur.description);
 
     const { occurrences, nextDueDate } = this.getOccurrences(recur, upTo);
-    const transactions: CreateTransactionDto[] = [];
+    const transactions: RecurringOccurrenceDto[] = [];
     console.log('Got ', occurrences.length, ' occurrences');
 
     for (const occ of occurrences) {
@@ -53,6 +57,7 @@ export class RecurringTransactionsProcessingService {
         notes: recur.notes,
         user: recur.user,
         parentRecurringId: recur.id as number,
+        recurringDueDate: occ.toISOString().split('T')[0],
         recurring: false,
       });
       console.log(
@@ -73,7 +78,7 @@ export class RecurringTransactionsProcessingService {
       recur.nextDueDate ??
         this.calculateNextDueDate(recur.startDate, recur.recurrenceRule),
     );
-    console.log("Next due date : %s",nextDueDate)
+    console.log('Next due date : %s', nextDueDate);
     const occurrences: Date[] = [];
 
     upTo.setUTCHours(0, 0, 0, 0);
@@ -83,7 +88,11 @@ export class RecurringTransactionsProcessingService {
       if (!end || nextDueDate <= end) {
         occurrences.push(new Date(nextDueDate));
       }
-      nextDueDate = this.step(new Date(nextDueDate), recur.recurrenceRule);
+      nextDueDate = this.nextDate(
+        new Date(recur.startDate),
+        nextDueDate,
+        recur.recurrenceRule,
+      );
       console.debug(
         'Cursor is now %s, after %s',
         nextDueDate,
@@ -97,22 +106,50 @@ export class RecurringTransactionsProcessingService {
     };
   }
 
-  private step(date: Date, frequency: string): Date {
-    const d = new Date(date);
+  /** The rule's first date after `current`. */
+  private nextDate(start: Date, current: Date, frequency: string): Date {
+    const next = new Date(current);
     switch (frequency.toUpperCase()) {
       case 'DAILY':
-        d.setUTCDate(d.getUTCDate() + 1);
-        break;
+        next.setUTCDate(next.getUTCDate() + 1);
+        return next;
       case 'WEEKLY':
-        d.setUTCDate(d.getUTCDate() + 7);
-        break;
+        next.setUTCDate(next.getUTCDate() + 7);
+        return next;
       case 'MONTHLY':
-        d.setUTCMonth(d.getUTCMonth() + 1);
-        break;
+        return this.nextMonthlyDate(start, current, 1);
       default:
-        d.setUTCFullYear(d.getUTCFullYear() + 1);
-        break;
+        return this.nextMonthlyDate(start, current, 12);
     }
-    return d;
+  }
+
+  /**
+   * Counts from the start date, not the previous one, so a rule for the 31st
+   * returns to the 31st after a shorter month.
+   */
+  private nextMonthlyDate(start: Date, current: Date, interval: number): Date {
+    const elapsed =
+      (current.getUTCFullYear() - start.getUTCFullYear()) * 12 +
+      current.getUTCMonth() -
+      start.getUTCMonth();
+    let months = Math.floor(elapsed / interval) * interval;
+    let next = this.addMonths(start, months);
+    while (next <= current) {
+      months += interval;
+      next = this.addMonths(start, months);
+    }
+    return next;
+  }
+
+  /** Uses the month's last day when it's shorter. */
+  private addMonths(start: Date, months: number): Date {
+    const date = new Date(start);
+    date.setUTCDate(1);
+    date.setUTCMonth(date.getUTCMonth() + months);
+    const lastDay = new Date(
+      Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0),
+    ).getUTCDate();
+    date.setUTCDate(Math.min(start.getUTCDate(), lastDay));
+    return date;
   }
 }

@@ -24,7 +24,7 @@ describe('RecurringTransactionMediatorService.processAll', () => {
         }),
     };
     const transactionService = {
-      create: jest
+      createOccurrence: jest
         .fn()
         .mockRejectedValueOnce(
           new NotFoundException('Account Test does not exist'),
@@ -44,7 +44,7 @@ describe('RecurringTransactionMediatorService.processAll', () => {
 
     await expect(service.processAll()).resolves.toBeUndefined();
     expect(processingService.processRule).toHaveBeenCalledTimes(2);
-    expect(transactionService.create).toHaveBeenCalledTimes(2);
+    expect(transactionService.createOccurrence).toHaveBeenCalledTimes(2);
     expect(incidentsService.report).toHaveBeenCalledWith({
       source: 'recurring-transaction',
       sourceId: 1,

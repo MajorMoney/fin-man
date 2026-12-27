@@ -4,13 +4,6 @@ import type { CreateTransactionDto } from 'src/models/dto/transactions/create-tr
 import { startTestApp, TestApp } from '../../test/test-app';
 import { TransactionsService } from './transactions.service';
 
-// Real ids can clash when records are created quickly, which would make these
-// tests fail at random.
-jest.mock('src/utils/id-generator', () => {
-  let id = 0;
-  return { generateId: () => ++id };
-});
-
 interface AccountBody {
   id: number;
   holdings: number;

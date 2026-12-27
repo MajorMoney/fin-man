@@ -11,7 +11,10 @@ import {
   Transaction,
   TransactionDocument,
 } from 'src/models/schemas/transactions.schema';
-import { CreateTransactionDto } from 'src/models/dto/transactions/create-transaction.dto';
+import {
+  CreateTransactionDto,
+  RecurringOccurrenceDto,
+} from 'src/models/dto/transactions/create-transaction.dto';
 import { UpdateTransactionDto } from 'src/models/dto/transactions/update-transaction.dto';
 import { QueryTransactionDto } from 'src/models/dto/transactions/query-transaction.dto';
 import { Account, AccountDocument } from 'src/models/schemas/account.schema';
@@ -58,6 +61,15 @@ export class TransactionsService {
     }
 
     return transaction;
+  }
+
+  /** Creates a recurring rule's transaction, unless it already exists. */
+  async createOccurrence(dto: RecurringOccurrenceDto): Promise<void> {
+    const exists = await this.transactionModel.exists({
+      parentRecurringId: dto.parentRecurringId,
+      recurringDueDate: dto.recurringDueDate,
+    });
+    if (!exists) await this.create(dto);
   }
 
   async findAll(

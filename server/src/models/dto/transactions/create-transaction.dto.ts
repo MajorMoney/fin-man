@@ -18,3 +18,9 @@ export const CreateTransactionSchema = z.object({
 });
 
 export type CreateTransactionDto = z.infer<typeof CreateTransactionSchema>;
+
+/** A transaction created by a recurring rule. Never accepted from a request. */
+export type RecurringOccurrenceDto = CreateTransactionDto & {
+  parentRecurringId: number;
+  recurringDueDate: string;
+};
