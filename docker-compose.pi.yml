@@ -20,8 +20,7 @@ services:
       - mongo
     environment:
       MONGO_URI: mongodb://mongo:27017/fin-man
-    ports:
-      - "3000:3000"
+    # No ports: only the frontend can reach it, and passes /api on.
 
   frontend:
     image: ghcr.io/majormoney/fin-man-web:${IMAGE_TAG:-main}
@@ -31,4 +30,6 @@ services:
     depends_on:
       - backend
     ports:
-      - "80:80"
+      # IPv4 only: over IPv6, Docker can hide the visitor's real address, and
+      # the home network check in nginx.conf needs it.
+      - "0.0.0.0:80:80"

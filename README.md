@@ -154,9 +154,9 @@ docker compose -f docker-compose.pi.yml logs -f
 ```
 
 - UI: http://MajorMoneyPi.local (port 80)
-- API: http://MajorMoneyPi.local:3000
+- API: http://MajorMoneyPi.local/api
 
-Mongo is **not** published on the LAN. Only the backend container can reach it.
+The app answers only to the home network, over IPv4. The API has no port of its own on the Pi, and other websites can't use it. Mongo is **not** published on the LAN. Only the backend container can reach it.
 
 **Leave the Pi on** if you want the house server available. Docker is enabled on boot, and each service has `restart: unless-stopped`, so UI, API, and Mongo start again after a reboot or power loss. Data stays in `~/fin-man-data/mongo`.
 
