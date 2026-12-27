@@ -22,5 +22,5 @@ In `server/`, `npm run lint` rewrites files. Use `npm run lint:ci` to only check
 - **Never run `docker compose down -v`.** It erases the database.
 - This repository is public. Keep personal data, real amounts, keys and unfixed security problems out of code, commits and issues.
 - Account balances are stored, not calculated. Anything that adds, edits or deletes a transaction must also correct the balance. Test that.
-- Transactions refer to accounts and people by name, not by id.
+- Transactions and recurring rules refer to accounts and people by name, not by id. Renaming an account updates them; renaming a person doesn't yet.
 - Don't run the npm servers and the full Docker stack together. They use the same ports.

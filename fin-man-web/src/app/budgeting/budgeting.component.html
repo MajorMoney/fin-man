@@ -41,4 +41,11 @@
     (saveTemplate)="saveTemplate($event)"
     (useTemplate)="applyTemplate($event)"
   ></app-transaction-templates>
+
+  <app-transactions-modal
+    mode="create"
+    [isOpen]="draft() !== null"
+    [transaction]="draft()"
+    (closeModal)="draft.set(null)"
+  ></app-transactions-modal>
 </div>

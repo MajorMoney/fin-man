@@ -172,13 +172,12 @@ describe('Account balances', () => {
   });
 
   it('refuses to move a transaction whose old account no longer exists', async () => {
-    const from = await addAccount('Old name', 100);
+    await addAccount('Old name', 100);
     const to = await addAccount('Other', 100);
     const added = await addTransaction(expense('Old name', 10));
-    await api()
-      .put(`/accounts/${from}`)
-      .send({ name: 'New name', holders: ['Ana'] })
-      .expect(200);
+    await testApp.connection
+      .collection('accounts')
+      .deleteOne({ name: 'Old name' });
 
     await api()
       .put(`/transactions/${added.id}`)

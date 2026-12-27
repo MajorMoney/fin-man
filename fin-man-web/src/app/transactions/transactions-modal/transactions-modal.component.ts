@@ -41,6 +41,7 @@ export class TransactionModalComponent implements OnChanges, OnInit {
 
   @Input() mode: 'create' | 'edit' = 'edit';
   @Input() isOpen = false;
+  /** The one to edit, or the values a new one starts with. */
   @Input() transaction?: Transaction | null = null;
   @Output() closeModal = new EventEmitter<void>();
 
@@ -103,6 +104,7 @@ export class TransactionModalComponent implements OnChanges, OnInit {
         category: '',
         notes: '',
         user: '',
+        ...this.transaction,
       };
     }
 
