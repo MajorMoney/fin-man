@@ -2,7 +2,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
-import { Account } from 'src/libs/core/models/accounts';
+import { Account, AccountUpdate } from 'src/libs/core/models/accounts';
 import { AccountTransferRequest } from 'src/libs/core/models/account-transfers';
 import { getApiBaseUrl } from 'src/libs/core/utils/api-base-url';
 
@@ -35,7 +35,7 @@ export class AccountsApi {
   }
 
   // PUT /accounts/:id
-  async update(dto: Account): Promise<Account> {
+  async update(dto: AccountUpdate): Promise<Account> {
     return await firstValueFrom(
       this.http.put<Account>(`${this.apiUrl}/${dto.id}`, dto)
     );

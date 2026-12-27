@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { RecurringTransactionDocument } from 'src/models/schemas/recurring-transaction.schema';
 import { CreateTransactionDto } from 'src/models/dto/transactions/create-transaction.dto';
-import { generateId } from '../../utils/id-generator';
 
 export interface ProcessRuleResult {
   recurringId: number;
@@ -44,7 +43,6 @@ export class RecurringTransactionsProcessingService {
     for (const occ of occurrences) {
       console.debug('processing occurence', occ);
       transactions.push({
-        id: generateId(),
         type: recur.type,
         date: occ.toISOString(),
         description: recur.description,

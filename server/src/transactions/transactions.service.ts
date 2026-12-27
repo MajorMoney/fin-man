@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -13,9 +14,11 @@ import {
 import { CreateTransactionDto } from 'src/models/dto/transactions/create-transaction.dto';
 import { UpdateTransactionDto } from 'src/models/dto/transactions/update-transaction.dto';
 import { QueryTransactionDto } from 'src/models/dto/transactions/query-transaction.dto';
-import { User, UserDocument } from 'src/models/schemas/user.schema';
 import { Account, AccountDocument } from 'src/models/schemas/account.schema';
-import { AccountHoldingsService } from 'src/accounts/accounts-holdings.service';
+import {
+  AccountHoldingsService,
+  HoldingsChange,
+} from 'src/accounts/accounts-holdings.service';
 import { ValidationService } from 'src/validation/validation.service';
 
 @Injectable()
@@ -23,13 +26,11 @@ export class TransactionsService {
   constructor(
     @InjectModel(Transaction.name)
     private readonly transactionModel: Model<TransactionDocument>,
-    @InjectModel(User.name)
-    private readonly userModel: Model<UserDocument>,
     @InjectModel(Account.name)
     private readonly accountModel: Model<AccountDocument>,
     private readonly accountHoldingsService: AccountHoldingsService,
     private readonly validationService: ValidationService,
-  ) { }
+  ) {}
 
   async create(dto: CreateTransactionDto) {
     // 1 Validate user exists
@@ -40,20 +41,23 @@ export class TransactionsService {
     // 3 Validate user is a holder
     await this.validationService.validateHolderByName(dto.user, dto.account);
 
-    // 4 Update account holdings
-    await this.accountHoldingsService.updateHoldings(
-      dto.account,
-      dto.type,
-      dto.amount,
-    );
-
-    // 5 Create the transaction
-    const transaction = new this.transactionModel({
+    // 4 Save the transaction, then change the balance
+    const transaction = await new this.transactionModel({
       ...dto,
       id: generateId(),
-    });
+    }).save();
 
-    return transaction.save();
+    try {
+      await this.accountHoldingsService.change({
+        account: { name: transaction.account },
+        amount: AccountHoldingsService.effect(transaction),
+      });
+    } catch (error) {
+      await this.transactionModel.deleteOne({ _id: transaction._id }).exec();
+      throw error;
+    }
+
+    return transaction;
   }
 
   async findAll(
@@ -94,9 +98,11 @@ export class TransactionsService {
     // 3️⃣ Validate user exists
     await this.validationService.validateUser(updated.user);
     // 4️⃣ Validate account exists
-    const account = await this.validationService.validateAccountByName(
-      updated.account,
-    );
+    await this.validationService.validateAccountByName(updated.account);
+    // The old account needs its money back, so it must still exist
+    if (updated.account !== existing.account) {
+      await this.validationService.validateAccountByName(existing.account);
+    }
 
     // 5️⃣ Validate user is a holder
     await this.validationService.validateHolderByName(
@@ -104,94 +110,101 @@ export class TransactionsService {
       updated.account,
     );
 
-    // 6️⃣ Adjust holdings
-    await this.accountHoldingsService.adjustHoldingsForUpdate(
-      account.name,
-      existing,
-      updated,
-    );
-    // 7️⃣ Update transaction
+    // 6️⃣ Save the transaction, unless someone else changed it meanwhile
     const updatedTransaction = await this.transactionModel
-      .findOneAndUpdate({ id }, dto, { new: true })
+      .findOneAndUpdate(
+        {
+          id,
+          type: existing.type,
+          account: existing.account,
+          amount: existing.amount,
+        },
+        dto,
+        { new: true },
+      )
       .exec();
 
-    if (!updatedTransaction)
-      throw new NotFoundException('Failed to update transaction');
+    if (!updatedTransaction) {
+      throw new ConflictException(
+        'The transaction was changed meanwhile. Reload and try again',
+      );
+    }
+
+    // 7️⃣ Correct the balances, or put the transaction back
+    try {
+      await this.accountHoldingsService.changeAll(
+        this.balanceChanges(existing, updatedTransaction),
+      );
+    } catch (error) {
+      await this.transactionModel
+        .replaceOne({ _id: existing._id }, existing.toObject())
+        .exec();
+      throw error;
+    }
 
     return updatedTransaction;
   }
 
   async remove(id: number): Promise<{ message: string }> {
-    // 1️⃣ Find the existing transaction
-    const existing = await this.transactionModel.findOne({ id }).exec();
-    if (!existing) {
-      throw new NotFoundException('Transaction not found');
-    }
-
-    // 2️⃣ Find the related account
-    const account = await this.accountModel
-      .findOne({ name: existing.account })
-      .exec();
-    if (!account) {
-      throw new NotFoundException(`Account ${existing.account} not found`);
-    }
-
-    // 3️⃣ Reverse the transaction's effect on holdings
-    let newHoldings = account.holdings;
-    if (existing.type === 'income') {
-      newHoldings -= existing.amount;
-    } else if (existing.type === 'expense') {
-      newHoldings += existing.amount;
-    }
-
-    account.holdings = newHoldings;
-    await account.save();
-
-    // 4️⃣ Delete the transaction
-    const result = await this.transactionModel.deleteOne({ id }).exec();
-    if (result.deletedCount === 0) {
-      throw new NotFoundException('Failed to delete transaction');
-    }
-
+    const existing = await this.findOne(id);
+    await this.assertAccountExists(existing.account);
+    await this.removeAndRestoreBalance(id);
     return { message: 'Transaction deleted' };
   }
 
   async removeByParentRecurringId(
     parentRecurringId: number,
   ): Promise<{ deleted: number }> {
-    // 1️⃣ Find all child transactions
     const transactions = await this.transactionModel
       .find({ parentRecurringId })
       .exec();
 
-    if (transactions.length === 0) {
-      return { deleted: 0 };
+    // Check every account first, so nothing is deleted if one is missing
+    for (const account of new Set(transactions.map((tx) => tx.account))) {
+      await this.assertAccountExists(account);
+    }
+    for (const transaction of transactions) {
+      await this.removeAndRestoreBalance(transaction.id as number);
     }
 
-    // 2️⃣ Reverse holdings for each transaction
-    for (const tx of transactions) {
-      const account = await this.accountModel
-        .findOne({ name: tx.account })
-        .exec();
+    return { deleted: transactions.length };
+  }
 
-      if (!account) {
-        throw new NotFoundException(`Account ${tx.account} not found`);
-      }
-
-      if (tx.type === 'income') {
-        account.holdings -= tx.amount;
-      } else {
-        account.holdings += tx.amount;
-      }
-
-      await account.save();
+  /** What an edit does to the balances of the accounts involved. */
+  private balanceChanges(
+    before: Transaction,
+    after: Transaction,
+  ): HoldingsChange[] {
+    const undo = -AccountHoldingsService.effect(before);
+    const apply = AccountHoldingsService.effect(after);
+    if (before.account === after.account) {
+      return [{ account: { name: after.account }, amount: undo + apply }];
     }
+    return [
+      { account: { name: before.account }, amount: undo },
+      { account: { name: after.account }, amount: apply },
+    ];
+  }
 
-    // 3️⃣ Delete all child transactions
-    const result = await this.transactionModel
-      .deleteMany({ parentRecurringId })
-      .exec();
+  private async removeAndRestoreBalance(id: number): Promise<void> {
+    // Only one caller gets the deleted transaction, so its money returns once
+    const deleted = await this.transactionModel.findOneAndDelete({ id }).exec();
+    if (!deleted) throw new NotFoundException('Transaction not found');
 
-    return { deleted: result.deletedCount ?? 0 };
+    try {
+      await this.accountHoldingsService.change({
+        account: { name: deleted.account },
+        amount: -AccountHoldingsService.effect(deleted),
+      });
+    } catch (error) {
+      await this.transactionModel.collection.insertOne(deleted.toObject());
+      throw error;
+    }
+  }
+
+  private async assertAccountExists(name: string): Promise<void> {
+    if (!(await this.accountModel.exists({ name }))) {
+      throw new NotFoundException(`Account ${name} not found`);
+    }
   }
 }

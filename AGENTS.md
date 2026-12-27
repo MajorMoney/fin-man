@@ -2,12 +2,15 @@
 
 Personal finance app: Angular web app in an Nx workspace (`fin-man-web/`), NestJS API (`server/`), MongoDB.
 
+Vault note: `~/Vault/Projects/Fin-Man.md`, for how it works, where it stands, decisions and next steps. This file is only for how to work on the code.
+
 ## Commands
 1. Database: `docker compose -f docker-compose.dev.yml up -d`
 2. API, in `server/`: `npm run start:dev` (port 3000)
 3. Web app, in `fin-man-web/`: `npm start` (port 4200)
 
 Before saying a change is done, run `npm test` and `npm run build` in each part you changed. The pipeline runs the same.
+The API tests need the database running. They create their own temporary one and never touch your data. `MONGO_TEST_URI` points them at another server.
 In `server/`, `npm run lint` rewrites files. Use `npm run lint:ci` to only check. It already reports errors, so don't add new ones.
 
 ## Structure

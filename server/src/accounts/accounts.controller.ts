@@ -8,21 +8,35 @@ import {
   Delete,
 } from '@nestjs/common';
 import { AccountsService } from './accounts.service';
-import { type CreateAccountDto } from 'src/models/dto/account/create-account.dto';
-import { type UpdateAccountDto } from 'src/models/dto/account/update-account.dto';
-import { type AccountTransferDto } from 'src/models/dto/account/account-transfer.dto';
+import {
+  CreateAccountSchema,
+  type CreateAccountDto,
+} from 'src/models/dto/account/create-account.dto';
+import {
+  UpdateAccountSchema,
+  type UpdateAccountDto,
+} from 'src/models/dto/account/update-account.dto';
+import {
+  AccountTransferSchema,
+  type AccountTransferDto,
+} from 'src/models/dto/account/account-transfer.dto';
+import { ZodValidationPipe } from 'src/validation/zod-validation.pipe';
 
 @Controller('accounts')
 export class AccountsController {
   constructor(private readonly accountsService: AccountsService) {}
 
   @Post()
-  create(@Body() dto: CreateAccountDto) {
+  create(
+    @Body(new ZodValidationPipe(CreateAccountSchema)) dto: CreateAccountDto,
+  ) {
     return this.accountsService.create(dto);
   }
 
   @Post('transfer')
-  transfer(@Body() dto: AccountTransferDto) {
+  transfer(
+    @Body(new ZodValidationPipe(AccountTransferSchema)) dto: AccountTransferDto,
+  ) {
     return this.accountsService.transfer(dto);
   }
 
@@ -42,7 +56,10 @@ export class AccountsController {
   }
 
   @Put(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateAccountDto) {
+  update(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateAccountSchema)) dto: UpdateAccountDto,
+  ) {
     return this.accountsService.update(Number(id), dto);
   }
 

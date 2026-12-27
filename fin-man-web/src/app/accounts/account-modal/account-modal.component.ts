@@ -7,7 +7,7 @@ import {
   OnChanges,
   ChangeDetectionStrategy
 } from '@angular/core';
-import { Account } from 'src/libs/core/models/accounts';
+import { Account, AccountUpdate } from 'src/libs/core/models/accounts';
 import { User } from 'src/libs/core/models/users';
 import { AccountsService } from 'src/services/account-service';
 import { ConfirmService } from 'src/services/confirm.service';
@@ -119,8 +119,14 @@ export class AccountModalComponent implements OnChanges {
     }
     this.mode === 'create'
       ? this.accountService.addAccount(this.editForm)
-      : this.accountService.updateAccount(this.editForm);
+      : this.accountService.updateAccount(this.accountUpdate(this.editForm));
     this.onClose();
+  }
+
+  /** Leaves out an unchanged balance: it may be out of date by now. */
+  private accountUpdate(form: Account): AccountUpdate {
+    const { holdings, ...rest } = form;
+    return holdings === this.account?.holdings ? rest : form;
   }
 
   async onDelete(): Promise<void> {

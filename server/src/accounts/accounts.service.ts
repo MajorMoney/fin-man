@@ -11,6 +11,7 @@ import { CreateAccountDto } from 'src/models/dto/account/create-account.dto';
 import { UpdateAccountDto } from 'src/models/dto/account/update-account.dto';
 import { AccountTransferDto } from 'src/models/dto/account/account-transfer.dto';
 import { AccountTransfersService } from 'src/account-transfers/account-transfers.service';
+import { AccountHoldingsService } from './accounts-holdings.service';
 import { User, UserDocument } from 'src/models/schemas/user.schema';
 
 @Injectable()
@@ -21,6 +22,7 @@ export class AccountsService {
     @InjectModel(User.name)
     private readonly userModel: Model<UserDocument>,
     private readonly accountTransfersService: AccountTransfersService,
+    private readonly accountHoldingsService: AccountHoldingsService,
   ) {}
 
   async create(dto: CreateAccountDto) {
@@ -62,9 +64,10 @@ export class AccountsService {
     if (dto.holders && dto.holders.length === 0) {
       throw new BadRequestException('Account must have at least one holder');
     }
-    const uniqueHolders = [...new Set(dto.holders)];
+    // Left out means unchanged
+    const uniqueHolders = dto.holders && [...new Set(dto.holders)];
 
-    for (const holder of uniqueHolders) {
+    for (const holder of uniqueHolders ?? []) {
       const userExists = await this.userModel.findOne({ name: holder }).exec();
       if (!userExists) {
         throw new NotFoundException(`User ${holder} does not exist`);
@@ -74,7 +77,7 @@ export class AccountsService {
     const account = await this.accountModel
       .findOneAndUpdate(
         { id },
-        { ...dto, holders: uniqueHolders },
+        uniqueHolders ? { ...dto, holders: uniqueHolders } : dto,
         { new: true },
       )
       .exec();
@@ -161,21 +164,10 @@ export class AccountsService {
     const source = await this.findOne(sourceId);
     const destination = await this.findOne(destinationId);
 
-    if (source.holdings < amount) {
-      throw new BadRequestException('Insufficient funds');
-    }
-
-    source.holdings -= amount;
-    await source.save();
-
-    try {
-      destination.holdings += amount;
-      await destination.save();
-    } catch (error) {
-      source.holdings += amount;
-      await source.save();
-      throw error;
-    }
+    await this.accountHoldingsService.changeAll([
+      { account: { id: sourceId }, amount: -amount },
+      { account: { id: destinationId }, amount },
+    ]);
 
     return { source, destination };
   }

@@ -7,3 +7,6 @@ export interface Account {
   holders: string[];
   background?: string;
 }
+
+/** Without holdings, the balance stays as it is on the server. */
+export type AccountUpdate = Omit<Account, 'holdings'> & { holdings?: number };

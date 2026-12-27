@@ -52,6 +52,8 @@ npm start
 - UI: http://localhost:4200
 - API: http://localhost:3000
 
+Run `npm test` in `server/` or `fin-man-web/`. The API tests need Mongo running, and use their own temporary database, not your dev data.
+
 Stop Mongo when you want:
 
 ```bash
