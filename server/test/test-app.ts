@@ -38,6 +38,8 @@ export async function startTestApp(): Promise<TestApp> {
   // One open server for all requests, so tests can send several at once.
   await app.listen(0);
   const connection = app.get<Connection>(getConnectionToken());
+  // Tests change collection rules, which MongoDB refuses during an index build.
+  await Promise.all(Object.values(connection.models).map((m) => m.init()));
 
   return {
     app,
