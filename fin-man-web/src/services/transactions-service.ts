@@ -1,4 +1,4 @@
-import { Injectable, OnDestroy } from '@angular/core';
+import { inject, Injectable, OnDestroy } from '@angular/core';
 import {
   BehaviorSubject,
   distinctUntilChanged,
@@ -9,6 +9,7 @@ import { Transaction } from 'src/libs/core/models/transactions';
 import { TransactionsApi } from 'src/api/transactions.api';
 import { reportCaughtError } from 'src/libs/core/http/report-caught-error';
 import { ToastService } from 'src/services/toast.service';
+import { AccountsService } from './account-service';
 import { TransactionUtils } from 'src/libs/core/utils/transactions.utils';
 
 @Injectable({
@@ -28,6 +29,8 @@ export class TransactionsService implements OnDestroy {
   private readonly loadingSubject = new BehaviorSubject<boolean>(false);
   private readonly errorSubject = new BehaviorSubject<string | null>(null);
   private readonly destroy$ = new Subject<void>();
+
+  private readonly accountsService = inject(AccountsService);
 
   constructor(
     private transactionsApi: TransactionsApi,
@@ -123,17 +126,23 @@ async initializeTransactions(): Promise<void> {
     this.errorSubject.complete();
   }
 
+  /** Every transaction change also changes an account's balance. */
+  private refreshAfterChange(): void {
+    this.refreshTransactions();
+    void this.accountsService.refreshAccounts();
+  }
+
   // CRUD
   async addTransaction(t: Transaction): Promise<void> {
     await this.transactionsApi.create(t);
-    this.refreshTransactions();
+    this.refreshAfterChange();
   }
   async updateTransaction(t: Transaction): Promise<void> {
     await this.transactionsApi.update(t);
-    this.refreshTransactions();
+    this.refreshAfterChange();
   }
   async deleteTransaction(id: number): Promise<void> {
     await this.transactionsApi.remove(id);
-    this.refreshTransactions();
+    this.refreshAfterChange();
   }
 }

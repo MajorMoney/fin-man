@@ -1,5 +1,5 @@
 import { Injectable, OnDestroy } from '@angular/core';
-import { Account } from 'src/libs/core/models/accounts';
+import { Account, AccountUpdate } from 'src/libs/core/models/accounts';
 import { AccountTransferRequest } from 'src/libs/core/models/account-transfers';
 import { AccountsApi } from 'src/api/accounts.api';
 import { AccountTransfersService } from 'src/services/account-transfers.service';
@@ -186,7 +186,7 @@ export class AccountsService implements OnDestroy {
     this.refreshAccounts();
   }
 
-  async updateAccount(account: Account): Promise<void> {
+  async updateAccount(account: AccountUpdate): Promise<void> {
     await this.accountsApi.update(account);
     this.refreshAccounts();
   }

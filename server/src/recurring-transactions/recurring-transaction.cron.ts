@@ -10,7 +10,11 @@ export class RecurringTransactionsCron {
     private readonly recurringMediator: RecurringTransactionMediatorService,
   ) {}
 
-  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT)
+  // Due dates are UTC days
+  @Cron(CronExpression.EVERY_DAY_AT_MIDNIGHT, {
+    timeZone: 'UTC',
+    waitForCompletion: true,
+  })
   async handleCron() {
     this.logger.log('Running recurring transactions cron job');
     try {

@@ -1,15 +1,15 @@
 import { z } from 'zod';
+import { amountSchema, dateSchema } from '../common';
 
 export const CreateTransactionSchema = z.object({
-  id: z.number().positive(),
   type: z.enum(['income', 'expense']), // distinguishes income vs expense
-  date: z.string().nonempty(),
+  date: dateSchema,
   description: z.string().nonempty(),
-  amount: z.number(),
-  currency: z.string().optional(),
-  account: z.string(),
+  amount: amountSchema,
+  currency: z.string().nonempty(),
+  account: z.string().nonempty(),
   category: z.string().nonempty(),
-  notes: z.string().optional(),
+  notes: z.string().nullish(),
   user: z.string().nonempty(),
   parentRecurringId: z.number().optional(),
   recurring: z.boolean().optional(),
@@ -18,3 +18,9 @@ export const CreateTransactionSchema = z.object({
 });
 
 export type CreateTransactionDto = z.infer<typeof CreateTransactionSchema>;
+
+/** A transaction created by a recurring rule. Never accepted from a request. */
+export type RecurringOccurrenceDto = CreateTransactionDto & {
+  parentRecurringId: number;
+  recurringDueDate: string;
+};

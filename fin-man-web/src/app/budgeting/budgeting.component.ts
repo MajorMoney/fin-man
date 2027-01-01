@@ -12,10 +12,12 @@ import {
   summarizeBudgets,
   TransactionTemplate,
 } from 'src/libs/core/models/budget';
+import { Transaction } from 'src/libs/core/models/transactions';
+import { todayIso } from 'src/libs/core/utils/savings.utils';
 import { AccountsService } from 'src/services/account-service';
 import { BudgetingService } from 'src/services/budgeting.service';
-import { ToastService } from 'src/services/toast.service';
 import { TransactionsService } from 'src/services/transactions-service';
+import { TransactionModalComponent } from '../transactions/transactions-modal/transactions-modal.component';
 import { BudgetFormValue } from './category-budget-list/category-budget-modal/category-budget-modal.component';
 import { BudgetGaugeComponent } from './budget-gauge/budget-gauge.component';
 import { BudgetToolbarComponent } from './budget-toolbar/budget-toolbar.component';
@@ -34,11 +36,14 @@ import { YearlyOverviewComponent } from './yearly-overview/yearly-overview.compo
     BudgetGaugeComponent,
     YearlyOverviewComponent,
     TransactionTemplatesComponent,
+    TransactionModalComponent,
   ],
 })
 export class BudgetingComponent implements OnInit, OnDestroy {
   readonly period = signal<BudgetPeriod>('monthly');
   readonly month = signal(currentBudgetMonth());
+  /** The new transaction being made from a template. */
+  readonly draft = signal<Transaction | null>(null);
   accounts: Account[] = [];
 
   private readonly destroy$ = new Subject<void>();
@@ -47,8 +52,7 @@ export class BudgetingComponent implements OnInit, OnDestroy {
   constructor(
     private budgeting: BudgetingService,
     private accountService: AccountsService,
-    private transactionsService: TransactionsService,
-    private toast: ToastService
+    private transactionsService: TransactionsService
   ) {
     this.transactions = toSignal(this.transactionsService.transactions$, {
       initialValue: [],
@@ -154,7 +158,21 @@ export class BudgetingComponent implements OnInit, OnDestroy {
   }
 
   applyTemplate(template: TransactionTemplate): void {
-    this.toast.success(`${template.title} applied.`);
+    // Templates can name an account or person that doesn't exist
+    const account = this.accounts.find(({ name }) => name === template.account);
+    const isHolder = account?.holders.includes(template.holder);
+    this.draft.set({
+      id: 0,
+      type: template.kind,
+      date: todayIso(),
+      description: template.title,
+      amount: template.amount,
+      currency: 'EUR',
+      account: account?.name ?? '',
+      category: template.category,
+      notes: '',
+      user: isHolder ? template.holder : '',
+    });
   }
 }
 

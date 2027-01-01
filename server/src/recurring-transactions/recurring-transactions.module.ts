@@ -1,6 +1,7 @@
 // src/recurring/recurring.module.ts
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { ScheduleModule } from '@nestjs/schedule';
 import {
   RecurringTransaction,
   RecurringTransactionSchema,
@@ -26,6 +27,7 @@ import { IncidentsModule } from 'src/incidents/incidents.module';
 
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
     MongooseModule.forFeature([
       { name: RecurringTransaction.name, schema: RecurringTransactionSchema },
       { name: Transaction.name, schema: TransactionSchema },

@@ -5,12 +5,15 @@ import {
   EventEmitter,
   SimpleChanges,
   OnChanges,
-  ChangeDetectionStrategy
+  ChangeDetectionStrategy,
+  inject,
 } from '@angular/core';
-import { Account } from 'src/libs/core/models/accounts';
+import { Account, AccountUpdate } from 'src/libs/core/models/accounts';
 import { User } from 'src/libs/core/models/users';
 import { AccountsService } from 'src/services/account-service';
 import { ConfirmService } from 'src/services/confirm.service';
+import { RecurringTransactionsService } from 'src/services/recurring-transaction-service';
+import { TransactionsService } from 'src/services/transactions-service';
 import { ToastService } from 'src/services/toast.service';
 import { FormsModule } from '@angular/forms';
 import { AccountBackgroundPickerComponent } from '../account-background-picker/account-background-picker.component';
@@ -23,6 +26,11 @@ import { AccountBackgroundPickerComponent } from '../account-background-picker/a
     imports: [FormsModule, AccountBackgroundPickerComponent]
 })
 export class AccountModalComponent implements OnChanges {
+  private readonly transactionsService = inject(TransactionsService);
+  private readonly recurringTransactionsService = inject(
+    RecurringTransactionsService
+  );
+
   constructor(
     private accountService: AccountsService,
     private confirmService: ConfirmService,
@@ -96,7 +104,7 @@ export class AccountModalComponent implements OnChanges {
     }
   }
 
-  onSave(): void {
+  async onSave(): Promise<void> {
     if (!this.editForm) return;
     const errors: string[] = [];
     if (!this.editForm.name?.trim()) errors.push('Account name is required.');
@@ -117,10 +125,26 @@ export class AccountModalComponent implements OnChanges {
         this.editForm.background
       );
     }
-    this.mode === 'create'
-      ? this.accountService.addAccount(this.editForm)
-      : this.accountService.updateAccount(this.editForm);
+    if (this.mode === 'create') {
+      this.accountService.addAccount(this.editForm);
+      this.onClose();
+      return;
+    }
+
+    const saved = this.accountService.updateAccount(
+      this.accountUpdate(this.editForm)
+    );
     this.onClose();
+    await saved;
+    // They follow the account when it's renamed
+    this.transactionsService.refreshTransactions();
+    this.recurringTransactionsService.refreshRecurringTransactions();
+  }
+
+  /** Leaves out an unchanged balance: it may be out of date by now. */
+  private accountUpdate(form: Account): AccountUpdate {
+    const { holdings, ...rest } = form;
+    return holdings === this.account?.holdings ? rest : form;
   }
 
   async onDelete(): Promise<void> {

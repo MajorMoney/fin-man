@@ -1,13 +1,24 @@
-// src/services/account-holdings.service.ts
 import {
-  Injectable,
   BadRequestException,
+  Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Account, AccountDocument } from 'src/models/schemas/account.schema';
-import { Model } from 'mongoose';
 import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { Account, AccountDocument } from 'src/models/schemas/account.schema';
 
+type AccountRef = { id: number } | { name: string };
+
+export interface HoldingsChange {
+  account: AccountRef;
+  /** Added to the balance; negative takes money out. */
+  amount: number;
+}
+
+/**
+ * The only place that changes a balance because money moved. The database does
+ * the adding, so changes made at the same moment can't overwrite each other.
+ */
 @Injectable()
 export class AccountHoldingsService {
   constructor(
@@ -15,82 +26,66 @@ export class AccountHoldingsService {
     private readonly accountModel: Model<AccountDocument>,
   ) {}
 
-  /**
-   * Update account holdings for a transaction.
-   * Throws BadRequestException if insufficient funds.
-   */
-  async updateHoldings(
-    accountName: string,
-    type: 'income' | 'expense',
-    amount: number,
-  ): Promise<AccountDocument> {
-    const account = await this.accountModel
-      .findOne({ name: accountName })
+  /** What a transaction does to its account's balance. */
+  static effect(tx: { type: 'income' | 'expense'; amount: number }): number {
+    return tx.type === 'income' ? tx.amount : -tx.amount;
+  }
+
+  /** Changes one balance, even below zero. */
+  async change({ account, amount }: HoldingsChange): Promise<void> {
+    const updated = await this.accountModel
+      .findOneAndUpdate(account, { $inc: { holdings: amount } })
       .exec();
-    if (!account)
-      throw new BadRequestException(`Account ${accountName} not found`);
-
-    const newHoldings =
-      type === 'income' ? account.holdings + amount : account.holdings - amount;
-
-    account.holdings = newHoldings;
-    await account.save();
-
-    return account;
+    if (!updated) throw this.notFound(account);
   }
 
   /**
-   * Adjust holdings for an updated transaction.
-   * oldTx = previous transaction state
-   * newTx = updated transaction state
+   * Changes several balances, or none of them. Refuses to take money out of an
+   * account that doesn't have enough.
    */
-  async adjustHoldingsForUpdate(
-    accountName: string,
-    oldTx: { type: 'income' | 'expense'; amount: number },
-    newTx: { type: 'income' | 'expense'; amount: number },
-  ): Promise<AccountDocument> {
-    const account = await this.accountModel
-      .findOne({ name: accountName })
-      .exec();
-    if (!account)
-      throw new NotFoundException(`Account ${accountName} not found`);
-
-    const oldEffect = oldTx.type === 'income' ? oldTx.amount : -oldTx.amount;
-    const newEffect = newTx.type === 'income' ? newTx.amount : -newTx.amount;
-
-    const delta = newEffect - oldEffect;
-    const newHoldings = account.holdings + delta;
-
-    if (newHoldings < 0) {
-      throw new BadRequestException(
-        'Insufficient funds in the account after update',
-      );
+  async changeAll(changes: HoldingsChange[]): Promise<void> {
+    // Money out first: it's the only part that can be refused.
+    const ordered = [...changes].sort((a, b) => a.amount - b.amount);
+    const done: HoldingsChange[] = [];
+    try {
+      for (const change of ordered) {
+        if (change.amount < 0) await this.takeOut(change);
+        else if (change.amount > 0) await this.change(change);
+        done.push(change);
+      }
+    } catch (error) {
+      await this.undoAll(done);
+      throw error;
     }
-
-    account.holdings = newHoldings;
-    await account.save();
-
-    return account;
   }
 
-  /**
-   * Calculate the new holdings after applying a transaction object
-   * Can be used for recurring transactions
-   */
-  calculateNewHoldings(
-    account: AccountDocument,
-    type: 'income' | 'expense',
-    amount: number,
-  ): number {
-    const newHoldings =
-      type === 'income' ? account.holdings + amount : account.holdings - amount;
-
-    if (newHoldings < 0) {
-      throw new BadRequestException(
-        `Insufficient funds in account ${account.name}`,
-      );
+  /** Reverses changes that were made, even if that overdraws an account. */
+  async undoAll(changes: HoldingsChange[]): Promise<void> {
+    for (const { account, amount } of changes) {
+      if (amount !== 0) await this.change({ account, amount: -amount });
     }
+  }
 
-    return newHoldings;
+  private async takeOut({ account, amount }: HoldingsChange): Promise<void> {
+    const updated = await this.accountModel
+      .findOneAndUpdate(
+        { ...account, holdings: { $gte: -amount } },
+        { $inc: { holdings: amount } },
+      )
+      .exec();
+    if (updated) return;
+
+    if (!(await this.accountModel.exists(account))) {
+      throw this.notFound(account);
+    }
+    throw new BadRequestException('Insufficient funds');
+  }
+
+  private notFound(account: AccountRef): NotFoundException {
+    return new NotFoundException(
+      'name' in account
+        ? `Account ${account.name} not found`
+        : 'Account not found',
+    );
   }
 }

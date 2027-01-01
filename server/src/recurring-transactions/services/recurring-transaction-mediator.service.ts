@@ -54,6 +54,8 @@ export class RecurringTransactionMediatorService {
     const existing = await this.recurringService.findOne(id);
     dto.nextDueDate = dto.startDate ?? existing.startDate;
 
+    // Before the rule is saved: it must not restart if they can't be replaced
+    await this.transactionService.assertRemovableByParentRecurringId(id);
     const updated = await this.recurringService.update(id, dto);
 
     await this.transactionService.removeByParentRecurringId(id);
@@ -94,15 +96,17 @@ export class RecurringTransactionMediatorService {
     const { transactions, nextDueDate } =
       await this.processingService.processRule(rule, upTo);
 
-    for (const tx of transactions) {
-      await this.transactionService.create(tx);
+    // Note the progress after each one, so a failure continues from there
+    for (const [index, tx] of transactions.entries()) {
+      await this.transactionService.createOccurrence(tx);
+      await this.recurringService.update(rule.id, {
+        nextDueDate: transactions[index + 1]?.recurringDueDate ?? nextDueDate,
+      });
     }
 
-    if (nextDueDate === rule.nextDueDate && transactions.length === 0) {
-      return;
+    if (transactions.length === 0 && nextDueDate !== rule.nextDueDate) {
+      await this.recurringService.update(rule.id, { nextDueDate });
     }
-
-    await this.recurringService.update(rule.id, { nextDueDate });
   }
 
   private async recordIncident(

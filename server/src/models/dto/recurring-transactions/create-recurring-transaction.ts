@@ -1,19 +1,19 @@
 // src/models/dto/recurring/create-recurring-transaction.dto.ts
 import { z } from 'zod';
+import { amountSchema, dateSchema } from '../common';
 
 export const CreateRecurringTransactionSchema = z.object({
-  id: z.number().optional(), // optional, can be generated automatically
-  startDate: z.string().nonempty(), // first occurrence
+  startDate: dateSchema, // first occurrence
   type: z.enum(['income', 'expense']),
   description: z.string().nonempty(),
-  amount: z.number(),
-  currency: z.string().optional(),
-  account: z.string(),
-  category: z.string(),
-  notes: z.string().optional(),
+  amount: amountSchema,
+  currency: z.string().nonempty(),
+  account: z.string().nonempty(),
+  category: z.string().nonempty(),
+  notes: z.string().nullish(),
   user: z.string().nonempty(),
   recurrenceRule: z.string().nonempty(), // RRULE string required for recurring
-  endDate: z.string().optional(), // optional cutoff
+  endDate: z.union([dateSchema, z.literal('')]).nullish(), // optional cutoff; the form sends '' when cleared
   nextDueDate: z.string().optional(),
 });
 

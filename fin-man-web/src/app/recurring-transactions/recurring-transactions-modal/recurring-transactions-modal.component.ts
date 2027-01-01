@@ -99,14 +99,21 @@ export class RecurringTransactionsModalComponent implements OnInit {
         date.setDate(date.getDate() + 7);
         break;
       case 'monthly':
-        date.setMonth(date.getMonth() + 1);
+        this.addMonths(date, 1);
         break;
       case 'yearly':
-        date.setFullYear(date.getFullYear() + 1);
+        this.addMonths(date, 12);
         break;
     }
 
     this.nextDueDate = date.toDateString();
+  }
+
+  /** Uses the month's last day when it's shorter, as the API does. */
+  private addMonths(date: Date, months: number): void {
+    const day = date.getDate();
+    date.setMonth(date.getMonth() + months);
+    if (date.getDate() !== day) date.setDate(0);
   }
 
   onSave(): void {

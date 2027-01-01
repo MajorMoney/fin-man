@@ -9,16 +9,26 @@ import {
   Query,
 } from '@nestjs/common';
 import { TransactionsService } from './transactions.service';
-import type { CreateTransactionDto } from 'src/models/dto/transactions/create-transaction.dto';
-import type { UpdateTransactionDto } from 'src/models/dto/transactions/update-transaction.dto';
+import {
+  CreateTransactionSchema,
+  type CreateTransactionDto,
+} from 'src/models/dto/transactions/create-transaction.dto';
+import {
+  UpdateTransactionSchema,
+  type UpdateTransactionDto,
+} from 'src/models/dto/transactions/update-transaction.dto';
 import type { QueryTransactionDto } from 'src/models/dto/transactions/query-transaction.dto';
+import { ZodValidationPipe } from 'src/validation/zod-validation.pipe';
 
 @Controller('transactions')
 export class TransactionsController {
   constructor(private readonly transactionsService: TransactionsService) {}
 
   @Post()
-  create(@Body() dto: CreateTransactionDto) {
+  create(
+    @Body(new ZodValidationPipe(CreateTransactionSchema))
+    dto: CreateTransactionDto,
+  ) {
     return this.transactionsService.create(dto);
   }
 
@@ -33,7 +43,11 @@ export class TransactionsController {
   }
 
   @Put(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateTransactionDto) {
+  update(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(UpdateTransactionSchema))
+    dto: UpdateTransactionDto,
+  ) {
     return this.transactionsService.update(Number(id), dto);
   }
 

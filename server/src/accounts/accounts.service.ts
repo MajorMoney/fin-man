@@ -11,6 +11,8 @@ import { CreateAccountDto } from 'src/models/dto/account/create-account.dto';
 import { UpdateAccountDto } from 'src/models/dto/account/update-account.dto';
 import { AccountTransferDto } from 'src/models/dto/account/account-transfer.dto';
 import { AccountTransfersService } from 'src/account-transfers/account-transfers.service';
+import { AccountReferencesService } from './account-references.service';
+import { AccountHoldingsService } from './accounts-holdings.service';
 import { User, UserDocument } from 'src/models/schemas/user.schema';
 
 @Injectable()
@@ -21,12 +23,15 @@ export class AccountsService {
     @InjectModel(User.name)
     private readonly userModel: Model<UserDocument>,
     private readonly accountTransfersService: AccountTransfersService,
+    private readonly accountHoldingsService: AccountHoldingsService,
+    private readonly accountReferences: AccountReferencesService,
   ) {}
 
   async create(dto: CreateAccountDto) {
     if (!dto.holders || dto.holders.length === 0) {
       throw new BadRequestException('Account must have at least one holder');
     }
+    await this.assertNameIsFree(dto.name);
     const uniqueHolders = [...new Set(dto.holders)];
     // Validate that all holders exist
     for (const holder of uniqueHolders) {
@@ -62,28 +67,35 @@ export class AccountsService {
     if (dto.holders && dto.holders.length === 0) {
       throw new BadRequestException('Account must have at least one holder');
     }
-    const uniqueHolders = [...new Set(dto.holders)];
+    // Left out means unchanged
+    const uniqueHolders = dto.holders && [...new Set(dto.holders)];
 
-    for (const holder of uniqueHolders) {
+    for (const holder of uniqueHolders ?? []) {
       const userExists = await this.userModel.findOne({ name: holder }).exec();
       if (!userExists) {
         throw new NotFoundException(`User ${holder} does not exist`);
       }
     }
 
-    const account = await this.accountModel
-      .findOneAndUpdate(
-        { id },
-        { ...dto, holders: uniqueHolders },
-        { new: true },
-      )
-      .exec();
+    const save = async () => {
+      const account = await this.accountModel
+        .findOneAndUpdate(
+          { id },
+          uniqueHolders ? { ...dto, holders: uniqueHolders } : dto,
+          { new: true },
+        )
+        .exec();
+      if (!account) throw new NotFoundException('Account not found');
+      return account;
+    };
 
-    if (!account) {
-      throw new NotFoundException('Account not found');
-    }
+    const current = await this.findOne(id);
+    if (dto.name === undefined || dto.name === current.name) return save();
 
-    return account;
+    await this.assertNameIsFree(dto.name);
+    return (await this.ownsReferences(current))
+      ? this.accountReferences.rename(current.name, dto.name, save)
+      : save();
   }
 
   async transfer(dto: AccountTransferDto) {
@@ -161,26 +173,25 @@ export class AccountsService {
     const source = await this.findOne(sourceId);
     const destination = await this.findOne(destinationId);
 
-    if (source.holdings < amount) {
-      throw new BadRequestException('Insufficient funds');
-    }
-
-    source.holdings -= amount;
-    await source.save();
-
-    try {
-      destination.holdings += amount;
-      await destination.save();
-    } catch (error) {
-      source.holdings += amount;
-      await source.save();
-      throw error;
-    }
+    await this.accountHoldingsService.changeAll([
+      { account: { id: sourceId }, amount: -amount },
+      { account: { id: destinationId }, amount },
+    ]);
 
     return { source, destination };
   }
 
   async remove(id: number): Promise<{ message: string }> {
+    const account = await this.findOne(id);
+    if (
+      (await this.ownsReferences(account)) &&
+      (await this.accountReferences.exist(account.name))
+    ) {
+      throw new BadRequestException(
+        `${account.name} still has transactions or recurring transactions. Move or delete them first`,
+      );
+    }
+
     const result = await this.accountModel.deleteOne({ id }).exec();
 
     if (result.deletedCount === 0) {
@@ -188,5 +199,19 @@ export class AccountsService {
     }
 
     return { message: 'Account deleted' };
+  }
+
+  private async assertNameIsFree(name: string): Promise<void> {
+    if (await this.accountModel.exists({ name })) {
+      throw new BadRequestException(`An account named ${name} already exists`);
+    }
+  }
+
+  /** Older accounts can share a name. Their transactions use the first one. */
+  private async ownsReferences(account: AccountDocument): Promise<boolean> {
+    const first = await this.accountModel
+      .findOne({ name: account.name })
+      .exec();
+    return first?.id === account.id;
   }
 }
