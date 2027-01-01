@@ -136,8 +136,6 @@ Override the path with `MONGO_DATA_PATH` if needed. Default in compose is `/home
 
 **4. Clone and start**
 
-If the GitHub repo is private, authenticate on the Pi first.
-
 ```bash
 cd ~
 git clone https://github.com/MajorMoney/fin-man.git
@@ -164,28 +162,15 @@ You can still shut it down whenever you want (power, travel). After the next boo
 
 ### Deploy a new version to the Pi
 
-Until the Pi runner is online (see CI/CD below), deploy by hand:
+**Anything that reaches `main` is deployed automatically,** whether pushed or merged. GitHub tests it, builds the images, and the runner on the Pi installs them. The database is kept. See CI/CD below.
 
-**On the laptop**
-
-```bash
-git add -A   # or add specific files
-git commit -m "..."
-git push origin main
-```
-
-**On the Pi**
+To deploy by hand, for example if the runner is offline, on the Pi:
 
 ```bash
-ssh majormoney@MajorMoneyPi.local
 cd ~/fin-man
 git pull
 docker compose -f docker-compose.pi.yml up -d --build
 ```
-
-`--build` rebuilds frontend/backend images from the new code, then replaces those containers. Mongo is not wiped: it keeps using `~/fin-man-data/mongo`.
-
-After CI publishes images and `ENABLE_PI_DEPLOY` is on, a merge to `main` pulls `ghcr.io` tags instead of building on the Pi.
 
 ### What you do not do
 
@@ -217,37 +202,27 @@ docker compose -f docker-compose.pi.yml start
 
 ## CI/CD
 
-GitHub Actions runs on GitHub-hosted VMs so the Pi does not compile. Target:
+GitHub Actions builds everything, so the Pi does not compile.
 
-1. **PR / every push** — unit tests and `npm run build` for `server/` and `fin-man-web/`.
-2. **Push to `main` after tests pass** — build `linux/arm64` images and push to GHCR:
-   - `ghcr.io/majormoney/fin-man-backend:<git-sha>` and `:main`
-   - `ghcr.io/majormoney/fin-man-web:<git-sha>` and `:main`
-3. **Deploy (off until you enable it)** — Pi self-hosted runner pulls those images and runs `docker compose up -d`. No `--build` on the Pi.
+1. **Pull requests and pushes to `main`:** tests and `npm run build` for `server/` and `fin-man-web/`, plus a check of who the web server answers.
+2. **Pushes to `main`, after the tests pass:** build `linux/arm64` images and publish them to GitHub's registry, as `:<git-sha>` and `:main`:
+   - `ghcr.io/majormoney/fin-man-backend`
+   - `ghcr.io/majormoney/fin-man-web`
+3. **Deploy:** the runner on the Pi downloads those images and restarts the app.
 
-Lint is not gated yet (existing ESLint noise in both apps). Tests and compile are.
+Lint is not part of the pipeline yet.
 
-### First time on GitHub
+### Pause automatic deploys
 
-1. Push this branch / `main` so `.github/workflows/ci.yml` exists.
-2. Repo **Settings → Actions → General**: allow Actions, and set workflow permissions to **Read and write** (needed to push GHCR packages).
-3. After the first green `main` run, confirm packages under the GitHub **Packages** tab.
+In the GitHub repo: **Settings → Secrets and variables → Actions → Variables**, set `ENABLE_PI_DEPLOY` to `false`. Set it back to `true` to resume.
 
-The `deploy` job stays skipped until you set a repository variable. Do that only after a runner is installed on the Pi.
+### Set up the runner on a new Pi
 
-### Enable auto-deploy (after CI is green)
-
-On the Pi (Docker user, not root):
-
-1. Install a GitHub Actions runner (official Linux ARM64 tarball) in e.g. `~/actions-runner`.
-2. Configure it for this repo, leave the default labels (`self-hosted`, `Linux`, `ARM64`).
-3. Install and start the runner as a service so it survives reboot.
-
-In the GitHub repo: **Settings → Secrets and variables → Actions → Variables** → create `ENABLE_PI_DEPLOY` = `true`.
-
-The next successful `main` publish will SSH-less deploy: pull + `up -d`. Mongo data is unchanged.
-
-Until that variable exists, keep using `git pull` and `docker compose -f docker-compose.pi.yml up -d --build` on the Pi.
+1. Set `ENABLE_PI_DEPLOY` to `false` until the runner is ready.
+2. As the Docker user, not root, install a GitHub Actions runner (official Linux ARM64 tarball), for example in `~/actions-runner`.
+3. Configure it for this repo and keep the default labels.
+4. Install and start it as a service, so it survives a reboot.
+5. Set `ENABLE_PI_DEPLOY` to `true`.
 
 ---
 
@@ -256,11 +231,8 @@ Until that variable exists, keep using `git pull` and `docker compose -f docker-
 ```
 fin-man-web/             Angular app
 server/                  NestJS API
-postman/                 Postman collection
 docker-compose.yml       Laptop full stack
 docker-compose.dev.yml   Laptop Mongo only
 docker-compose.pi.yml    Pi full stack
-.github/workflows/ci.yml GitHub Actions CI + GHCR publish
+.github/workflows/ci.yml Tests, images and deploy to the Pi
 ```
-
-Import `postman/` into Postman for API calls against the local backend.
