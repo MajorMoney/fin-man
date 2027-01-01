@@ -54,10 +54,15 @@ export class AccountHoldingsService {
         done.push(change);
       }
     } catch (error) {
-      for (const { account, amount } of done) {
-        if (amount !== 0) await this.change({ account, amount: -amount });
-      }
+      await this.undoAll(done);
       throw error;
+    }
+  }
+
+  /** Reverses changes that were made, even if that overdraws an account. */
+  async undoAll(changes: HoldingsChange[]): Promise<void> {
+    for (const { account, amount } of changes) {
+      if (amount !== 0) await this.change({ account, amount: -amount });
     }
   }
 

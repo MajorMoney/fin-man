@@ -54,6 +54,8 @@ export class RecurringTransactionMediatorService {
     const existing = await this.recurringService.findOne(id);
     dto.nextDueDate = dto.startDate ?? existing.startDate;
 
+    // Before the rule is saved: it must not restart if they can't be replaced
+    await this.transactionService.assertRemovableByParentRecurringId(id);
     const updated = await this.recurringService.update(id, dto);
 
     await this.transactionService.removeByParentRecurringId(id);

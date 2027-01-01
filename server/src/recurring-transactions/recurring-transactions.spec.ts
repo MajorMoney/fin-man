@@ -53,6 +53,10 @@ describe('Recurring transactions', () => {
       .map((transaction) => transaction.date.slice(0, 10))
       .sort();
   const rules = () => testApp.connection.collection('recurringtransactions');
+  const withoutDueDates = (account: string) =>
+    testApp.connection
+      .collection('transactions')
+      .updateMany({ account }, { $unset: { recurringDueDate: '' } });
   const validate = (validator: object) =>
     testApp.connection.db!.command({ collMod: 'transactions', validator });
 
@@ -140,6 +144,47 @@ describe('Recurring transactions', () => {
 
     expect(await created('Edited')).toEqual([day(-2), day(-1)]);
     expect(await balance(id)).toBe(960);
+  });
+
+  it('leaves a rule as it was when its transactions cannot be replaced', async () => {
+    await addAccount('Lost');
+    const id = await addAccount('Chosen');
+    const rule = (await addRule('Lost', day(-3)).expect(201)).body as {
+      id: number;
+    };
+    // As older versions left it: renamed without its transactions, which had
+    // no due date.
+    await testApp.connection
+      .collection('accounts')
+      .updateOne({ name: 'Lost' }, { $set: { name: 'Found' } });
+    await withoutDueDates('Lost');
+    const before = await rules().findOne({ id: rule.id });
+
+    await api()
+      .put(`/recurring-transactions/${rule.id}`)
+      .send({ account: 'Chosen' })
+      .expect(404);
+    expect(await rules().findOne({ id: rule.id })).toEqual(before);
+    await run();
+
+    expect(await created('Lost')).toHaveLength(3);
+    expect(await created('Chosen')).toHaveLength(0);
+    expect(await balance(id)).toBe(1000);
+  });
+
+  it('recognises transactions from before due dates were stored', async () => {
+    const id = await addAccount('Older');
+    await addRule('Older', day(-3)).expect(201);
+    await withoutDueDates('Older');
+    await rules().updateOne(
+      { description: 'Older' },
+      { $set: { nextDueDate: day(-3) } },
+    );
+
+    await run();
+
+    expect(await created('Older')).toEqual([day(-3), day(-2), day(-1)]);
+    expect(await balance(id)).toBe(970);
   });
 
   it('runs every night and creates what is due', async () => {

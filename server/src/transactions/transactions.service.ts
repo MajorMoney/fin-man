@@ -67,7 +67,14 @@ export class TransactionsService {
   async createOccurrence(dto: RecurringOccurrenceDto): Promise<void> {
     const exists = await this.transactionModel.exists({
       parentRecurringId: dto.parentRecurringId,
-      recurringDueDate: dto.recurringDueDate,
+      $or: [
+        { recurringDueDate: dto.recurringDueDate },
+        // Older ones have no due date, only the date they were created for
+        {
+          recurringDueDate: null,
+          date: { $in: [dto.date, dto.recurringDueDate] },
+        },
+      ],
     });
     if (!exists) await this.create(dto);
   }
@@ -122,36 +129,35 @@ export class TransactionsService {
       updated.account,
     );
 
-    // 6️⃣ Save the transaction, unless someone else changed it meanwhile
-    const updatedTransaction = await this.transactionModel
-      .findOneAndUpdate(
-        {
-          id,
-          type: existing.type,
-          account: existing.account,
-          amount: existing.amount,
-        },
-        dto,
-        { new: true },
-      )
-      .exec();
+    // 6️⃣ Correct the balances first, so a refused edit is never saved
+    const changes = this.balanceChanges(existing, updated);
+    await this.accountHoldingsService.changeAll(changes);
+
+    // 7️⃣ Save the transaction, unless someone else changed it meanwhile
+    let updatedTransaction: TransactionDocument | null;
+    try {
+      updatedTransaction = await this.transactionModel
+        .findOneAndUpdate(
+          {
+            id,
+            type: existing.type,
+            account: existing.account,
+            amount: existing.amount,
+          },
+          dto,
+          { new: true },
+        )
+        .exec();
+    } catch (error) {
+      await this.accountHoldingsService.undoAll(changes);
+      throw error;
+    }
 
     if (!updatedTransaction) {
+      await this.accountHoldingsService.undoAll(changes);
       throw new ConflictException(
         'The transaction was changed meanwhile. Reload and try again',
       );
-    }
-
-    // 7️⃣ Correct the balances, or put the transaction back
-    try {
-      await this.accountHoldingsService.changeAll(
-        this.balanceChanges(existing, updatedTransaction),
-      );
-    } catch (error) {
-      await this.transactionModel
-        .replaceOne({ _id: existing._id }, existing.toObject())
-        .exec();
-      throw error;
     }
 
     return updatedTransaction;
@@ -167,14 +173,12 @@ export class TransactionsService {
   async removeByParentRecurringId(
     parentRecurringId: number,
   ): Promise<{ deleted: number }> {
+    // Check every account first, so nothing is deleted if one is missing
+    await this.assertRemovableByParentRecurringId(parentRecurringId);
+
     const transactions = await this.transactionModel
       .find({ parentRecurringId })
       .exec();
-
-    // Check every account first, so nothing is deleted if one is missing
-    for (const account of new Set(transactions.map((tx) => tx.account))) {
-      await this.assertAccountExists(account);
-    }
     for (const transaction of transactions) {
       await this.removeAndRestoreBalance(transaction.id as number);
     }
@@ -182,10 +186,20 @@ export class TransactionsService {
     return { deleted: transactions.length };
   }
 
+  /** Deleting gives money back, so every account involved must still exist. */
+  async assertRemovableByParentRecurringId(
+    parentRecurringId: number,
+  ): Promise<void> {
+    const accounts = await this.transactionModel
+      .distinct('account', { parentRecurringId })
+      .exec();
+    for (const account of accounts) await this.assertAccountExists(account);
+  }
+
   /** What an edit does to the balances of the accounts involved. */
   private balanceChanges(
-    before: Transaction,
-    after: Transaction,
+    before: Pick<Transaction, 'account' | 'type' | 'amount'>,
+    after: Pick<Transaction, 'account' | 'type' | 'amount'>,
   ): HoldingsChange[] {
     const undo = -AccountHoldingsService.effect(before);
     const apply = AccountHoldingsService.effect(after);

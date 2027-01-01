@@ -1,6 +1,7 @@
 import type { Server } from 'node:http';
 import request from 'supertest';
 import type { CreateTransactionDto } from 'src/models/dto/transactions/create-transaction.dto';
+import { AccountHoldingsService } from 'src/accounts/accounts-holdings.service';
 import { startTestApp, TestApp } from '../../test/test-app';
 import { TransactionsService } from './transactions.service';
 
@@ -415,6 +416,30 @@ describe('Account balances', () => {
 
       const [final] = await transactions('Two edits');
       expect(await balance(id)).toBe(1000 - final.amount);
+    });
+
+    it('keeps the balance right when an edit arrives while another is refused', async () => {
+      const id = await addAccount('Refused edit', 100);
+      const added = await addTransaction(expense('Refused edit', 10));
+      const edit = (amount: number) =>
+        api().put(`/transactions/${added.id}`).send({ amount });
+
+      // The second edit arrives just before the first one's money is checked.
+      const spy = jest
+        .spyOn(AccountHoldingsService.prototype, 'changeAll')
+        .mockImplementationOnce(async function (
+          this: AccountHoldingsService,
+          changes,
+        ) {
+          await edit(4990);
+          return this.changeAll(changes);
+        });
+      await edit(5000).expect(400);
+      expect(spy).toHaveBeenCalledTimes(3);
+      spy.mockRestore();
+
+      const [final] = await transactions('Refused edit');
+      expect(await balance(id)).toBe(100 - final.amount);
     });
 
     it('never transfers more money than the account has', async () => {
